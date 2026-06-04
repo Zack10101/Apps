@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — InstaAutomate{% endblock %}
+{% block nav_dashboard %}active{% endblock %}
+{% block content %}
+
+<!-- Stats Bar -->
+<div class="stats-bar">
+  <div class="stat-item">
+    <span class="stat-value" id="stat-total">{{ campaigns|length }}</span>
+    <span class="stat-label">Total Campaigns</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-value" id="stat-active">{{ campaigns|selectattr('active')|list|length }}</span>
+    <span class="stat-label">Active</span>
+  </div>
+  <div class="stat-item">
+    <span class="stat-value" id="stat-processed">{{ total_processed }}</span>
+    <span class="stat-label">Comments Processed</span>
+  </div>
+</div>
+
+<!-- Tab Navigation -->
+<div class="tabs">
+  <button class="tab-btn active" data-tab="campaigns">Campaigns</button>
+  <button class="tab-btn" data-tab="settings" id="settings-tab-btn">Settings</button>
+</div>
+
+<!-- Campaigns Tab -->
+<div class="tab-content" id="tab-campaigns">
+  <div class="section-header">
+    <h2>Campaigns</h2>
+    <button class="btn btn-primary" onclick="openModal('add-campaign-modal')">+ New Campaign</button>
+  </div>
+
+  <div id="campaigns-list">
+    {% if campaigns %}
+      {% for c in campaigns %}
+      <div class="campaign-card {% if not c.active %}inactive{% endif %}" id="campaign-{{ c.id }}">
+        <div class="campaign-preview">
+          {% if c.post_thumbnail_url %}
+          <img src="{{ c.post_thumbnail_url }}" alt="Post preview" class="post-thumb" />
+          {% else %}
+          <div class="post-thumb placeholder">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <polyline points="21 15 16 10 5 21"/>
+            </svg>
+          </div>
+          {% endif %}
+        </div>
+        <div class="campaign-info">
+          <div class="campaign-meta">
+            <span class="post-id">Post: {{ c.post_id }}</span>
+            <span class="status-badge {% if c.active %}active{% else %}inactive{% endif %}">
+              {{ 'Active' if c.active else 'Inactive' }}
+            </span>
+          </div>
+          {% if c.post_caption %}
+          <p class="post-caption">{{ c.post_caption[:120] }}{% if c.post_caption|length > 120 %}…{% endif %}</p>
+          {% endif %}
+          <div class="keywords-wrap">
+            <span class="label-sm">Keywords:</span>
+            {% for kw in c.keywords.split(',') %}
+            <span class="keyword-tag">{{ kw.strip() }}</span>
+            {% endfor %}
+          </div>
+          <div class="messages-preview">
+            <div class="msg-preview">
+              <span class="label-sm">Comment reply:</span>
+              <span>{{ c.comment_reply[:80] }}{% if c.comment_reply|length > 80 %}…{% endif %}</span>
+            </div>
+            <div class="msg-preview">
+              <span class="label-sm">DM message:</span>
+              <span>{{ c.dm_message[:80] }}{% if c.dm_message|length > 80 %}…{% endif %}</span>
+            </div>
+          </div>
+        </div>
+        <div class="campaign-actions">
+          <button class="btn btn-sm btn-outline" onclick="editCampaign({{ c.id }})">Edit</button>
+          <button class="btn btn-sm btn-ghost" onclick="toggleCampaign({{ c.id }}, {{ 'true' if c.active else 'false' }})">
+            {{ 'Pause' if c.active else 'Activate' }}
+          </button>
+          <button class="btn btn-sm btn-danger" onclick="deleteCampaign({{ c.id }})">Delete</button>
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty-state">
+        <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        <h3>No campaigns yet</h3>
+        <p>Create your first campaign to start automating replies and DMs.</p>
+        <button class="btn btn-primary" onclick="openModal('add-campaign-modal')">+ New Campaign</button>
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Settings Tab -->
+<div class="tab-content hidden" id="tab-settings" id="settings">
+  <div class="section-header">
+    <h2>Instagram API Settings</h2>
+  </div>
+  <div class="settings-card">
+    <form id="settings-form">
+      <div class="form-group">
+        <label for="access_token">Instagram User Access Token</label>
+        <input type="password" id="access_token" name="access_token"
+               value="{{ config.get('access_token', '') }}"
+               placeholder="EAAxxxxxxx..." autocomplete="off" />
+        <span class="help-text">Long-lived user access token from Facebook Developer App. Expires after 60 days — see README for renewal steps.</span>
+      </div>
+      <div class="form-group">
+        <label for="page_id">Facebook Page ID</label>
+        <input type="text" id="page_id" name="page_id"
+               value="{{ config.get('page_id', '') }}"
+               placeholder="123456789012345" />
+      </div>
+      <div class="form-group">
+        <label for="instagram_account_id">Instagram Business Account ID</label>
+        <input type="text" id="instagram_account_id" name="instagram_account_id"
+               value="{{ config.get('instagram_account_id', '') }}"
+               placeholder="987654321098765" />
+        <span class="help-text">Found at Graph API Explorer → GET /{page-id}?fields=instagram_business_account</span>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Save Settings</button>
+      </div>
+      <div id="settings-msg" class="form-msg hidden"></div>
+    </form>
+
+    <div class="info-box">
+      <h4>Webhook URL for Facebook</h4>
+      <code id="webhook-url">{{ request.url.scheme }}://{{ request.url.netloc }}/webhook/instagram</code>
+      <button class="btn btn-sm btn-ghost" onclick="copyWebhookUrl()">Copy</button>
+      <p class="help-text">Use this URL when configuring the Webhook product in your Facebook Developer App. Set the Verify Token to the value in your <code>.env</code> file (<code>WEBHOOK_VERIFY_TOKEN</code>).</p>
+    </div>
+  </div>
+</div>
+
+<!-- Add/Edit Campaign Modal -->
+<div class="modal-overlay hidden" id="add-campaign-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modal-title">New Campaign</h3>
+      <button class="modal-close" onclick="closeModal('add-campaign-modal')">✕</button>
+    </div>
+    <form id="campaign-form">
+      <input type="hidden" id="campaign-id" value="" />
+      <div class="form-group">
+        <label for="post_id">Instagram Post ID</label>
+        <div class="input-with-action">
+          <input type="text" id="post_id" name="post_id" placeholder="17854360229135492" required />
+          <button type="button" class="btn btn-sm btn-outline" onclick="fetchPostPreview()">Preview</button>
+        </div>
+        <span class="help-text">Find the Post ID via Graph API Explorer → GET /{ig-account-id}/media</span>
+      </div>
+
+      <!-- Post preview -->
+      <div id="post-preview-box" class="post-preview-box hidden">
+        <img id="preview-thumb" src="" alt="Post preview" />
+        <p id="preview-caption" class="preview-caption"></p>
+      </div>
+
+      <div class="form-group">
+        <label for="keywords">Trigger Keywords</label>
+        <input type="text" id="keywords" name="keywords" placeholder="info, link, details" required />
+        <span class="help-text">Comma-separated. Case-insensitive partial match. E.g. "info, send me, price"</span>
+      </div>
+      <div class="form-group">
+        <label for="comment_reply">Comment Reply</label>
+        <textarea id="comment_reply" name="comment_reply" rows="3" placeholder="Thanks for your interest! Check your DMs 📩" required></textarea>
+        <span class="help-text">This text is posted as a public reply to the comment.</span>
+      </div>
+      <div class="form-group">
+        <label for="dm_message">DM Message</label>
+        <textarea id="dm_message" name="dm_message" rows="4" placeholder="Hey! You asked for more info — here's the link: https://..." required></textarea>
+        <span class="help-text">This text is sent as a private DM to the commenter.</span>
+      </div>
+      <div class="form-group checkbox-group">
+        <label>
+          <input type="checkbox" id="campaign_active" name="active" checked />
+          Active (start processing comments immediately)
+        </label>
+      </div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" onclick="closeModal('add-campaign-modal')">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="save-campaign-btn">Save Campaign</button>
+      </div>
+      <div id="campaign-msg" class="form-msg hidden"></div>
+    </form>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/dashboard.js"></script>
+{% endblock %}
